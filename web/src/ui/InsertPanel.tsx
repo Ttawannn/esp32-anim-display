@@ -189,7 +189,8 @@ function ColorField({ value, mono, onInput, onChange }: { value: string; mono: b
   return (
     <label class="field">
       <span>{t('Color')}</span>
-      <input type="color" value={value} onInput={(e) => onInput((e.target as HTMLInputElement).value)} onChange={onChange} />
+      {/* native change, once per pick (see Slider) */}
+      <input type="color" value={value} onInput={(e) => onInput((e.target as HTMLInputElement).value)} onChangeCapture={onChange} />
       <span />
     </label>
   );
@@ -205,7 +206,7 @@ function StickerProps({ s, layer, mono, live, set, end }: PropsOf<StickerLayer>)
       {src.type === 'text' && (
         <>
           <input type="text" class="wide-input" value={src.text} placeholder={t('Type text')}
-            onInput={(e) => live({ source: { ...src, text: (e.target as HTMLInputElement).value } })} onChange={end} />
+            onInput={(e) => live({ source: { ...src, text: (e.target as HTMLInputElement).value } })} onChangeCapture={end} />
           <div class="row">
             <select class="grow" value={src.font} onChange={(e) => set({ source: { ...src, font: (e.target as HTMLSelectElement).value as FontId } })}>
               {FONTS.map((f) => <option key={f.id} value={f.id}>{t(f.label)}</option>)}
@@ -288,7 +289,7 @@ function ClockProps({ s, layer, mono, live, set, end }: PropsOf<ClockLayer>) {
       </div>
       {custom && (
         <>
-          <input type="text" class="wide-input" value={layer.format} onInput={(e) => live({ format: (e.target as HTMLInputElement).value })} onChange={end} />
+          <input type="text" class="wide-input" value={layer.format} onInput={(e) => live({ format: (e.target as HTMLInputElement).value })} onChangeCapture={end} />
           <p class="hint small-print">{t('HH hour · mm minute · ss second · d day · MMM short month · MMMM month · dddd weekday · yyyy year · BBBB Buddhist-era year · A AM/PM · L English names · [text]')}</p>
         </>
       )}

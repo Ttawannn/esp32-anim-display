@@ -84,9 +84,10 @@ export function PalettePanel({ s }: { s: EditorState }) {
       )}
       <div class="row" style={{ marginTop: 10 }}>
         <span class="hint">{t('Background')}</span>
+        {/* native change, once per pick (see Slider) */}
         <input type="color" value={p.background} title={t('Background color (transparent parts and around the picture)')}
           onInput={(e) => store.setLive({ ...p, background: (e.target as HTMLInputElement).value })}
-          onChange={() => store.endLive()} />
+          onChangeCapture={() => store.endLive()} />
         <span class="hint">{t('Fills transparent parts and the area around the picture')}</span>
       </div>
     </div>

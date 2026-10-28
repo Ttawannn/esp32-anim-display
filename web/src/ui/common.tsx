@@ -150,6 +150,8 @@ export function Modal(props: { title: string; onClose: () => void; children: Com
 }
 
 // Labeled range slider. onInput fires while dragging, onCommit once on release.
+// preact/compat (loaded for memo) makes onChange on inputs fire on every input event, as in React.
+// It leaves onChangeCapture alone, which gets the native change event: one undo step per drag.
 export function Slider(props: {
   label: string;
   value: number;
@@ -165,7 +167,7 @@ export function Slider(props: {
       <span>{props.label}</span>
       <input type="range" min={props.min} max={props.max} step={props.step ?? 1} value={props.value}
         onInput={(e) => props.onInput(Number((e.target as HTMLInputElement).value))}
-        onChange={() => props.onCommit?.()} />
+        onChangeCapture={() => props.onCommit?.()} />
       <span class="v">{props.format ? props.format(props.value) : props.value}</span>
     </label>
   );

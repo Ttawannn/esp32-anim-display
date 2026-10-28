@@ -52,8 +52,7 @@ export function AsciiPanel({ s }: { s: EditorState }) {
                 <option value="solid">{t('One color')}</option>
               </select>
               {e.color === 'solid' && (
-                // One undo step per pick. preact/compat turns onChange into an input listener, so the
-                // capture form is used to get the native change event, sent once the picker is released.
+                // native change, once per pick (see Slider)
                 <input type="color" value={e.ink} title={t('Character color')}
                   onInput={(ev) => store.setLive({ ...p, ascii: { ...e, ink: (ev.target as HTMLInputElement).value } })}
                   onChangeCapture={() => store.endLive()} />

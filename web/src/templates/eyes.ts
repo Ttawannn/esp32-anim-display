@@ -2,6 +2,7 @@
 // An animation is a list of keyframes; each keyframe tweens the eye pose and then holds it.
 // Holds are stored as longer frame delays instead of duplicate frames, which keeps files small.
 
+import { MAX_FRAME_BYTES } from '../import/limits';
 import type { Pixels } from '../model/types';
 
 export type EyeStyle = 'robot' | 'cartoon' | 'single';
@@ -538,6 +539,27 @@ export interface GeneratedEyes {
   scale: number;
   frames: { data: Pixels; delay: number }[];
   mouth?: Pixels[]; // with `mouth`: the mouth of each frame on a transparent background
+}
+
+// Number of frames generateEyes() renders for an animation at this frame rate.
+export function eyeFrameCount(anim: EyeAnim, fps: number): number {
+  const frameMs = Math.round(1000 / fps);
+  let n = 0;
+  for (const key of anim.keys) {
+    const steps = Math.round((key.ms ?? 0) / frameMs);
+    if (steps) n += steps;
+    else if (key.both || key.L || key.R || n === 0) n++;
+  }
+  return n;
+}
+
+// The frame rate (up to o.fps) at which all the animations together stay within the encoder's
+// memory limit: every mood back to back is too much for a 240×240 screen at 20 fps.
+export function fitEyeFps(screenW: number, screenH: number, anims: EyeAnim[], o: EyeOptions): number {
+  const bytes = Math.floor(screenW / o.pixel) * Math.floor(screenH / o.pixel) * 4;
+  let fps = o.fps;
+  while (fps > 4 && anims.reduce((s, a) => s + eyeFrameCount(a, fps), 0) * bytes > MAX_FRAME_BYTES) fps--;
+  return fps;
 }
 
 export function generateEyes(screenW: number, screenH: number, anim: EyeAnim, o: EyeOptions): GeneratedEyes {

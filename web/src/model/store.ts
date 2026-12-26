@@ -31,6 +31,7 @@ export interface EditorState {
   dialog: Dialog;
   sideTab: 'insert' | 'layers' | 'color' | 'adjust' | 'export';
   selectedLayer: string | null; // layer being moved / edited; a selected paint layer is also drawn on
+  drawAll: boolean; // drawing on the background changes every frame (paint layers have their own `everyFrame`)
   liftAll: boolean; // turning a drawing into a layer takes it from every frame
   connectOpen: boolean; // connection popover in the top bar
   sending: { label: string; pct: number } | null; // send-to-board progress (0..1)
@@ -72,6 +73,7 @@ class Store {
       dialog: null,
       sideTab: 'color',
       selectedLayer: null,
+      drawAll: false,
       liftAll: false,
       connectOpen: false,
       sending: null,
@@ -121,7 +123,7 @@ class Store {
   load(project: Project) {
     this.undoStack = [];
     this.redoStack = [];
-    this.set({ project, frameIndex: 0 });
+    this.set({ project, frameIndex: 0, drawAll: false });
     this.scheduleSave();
   }
 
@@ -215,6 +217,11 @@ export function addFrame(duplicate: boolean) {
   const { project: p, frameIndex: i } = store.state;
   const cur = p.frames[i];
   const f = duplicate ? cloneFrame(cur) : newFrame(p.width, p.height, cur.delay);
+  // Still pictures (photos, converted emoji) stay in view on a new empty frame.
+  if (!duplicate && cur.cels) {
+    const still = Object.entries(cur.cels).filter(([id]) => p.layers?.some((l) => l.id === id && l.kind === 'paint' && l.everyFrame));
+    if (still.length) f.cels = Object.fromEntries(still);
+  }
   const frames = p.frames.slice();
   frames.splice(i + 1, 0, f);
   store.commit({ ...p, frames }, i + 1);

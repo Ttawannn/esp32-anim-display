@@ -237,7 +237,7 @@ export function RemoteApp() {
               <span>{t('Brightness')}</span>
               <input type="range" min={5} max={255} value={brightness ?? info.display.brightness}
                 onInput={(e) => setBrightness(Number((e.target as HTMLInputElement).value))}
-                onChange={(e) => act(() => device.brightness(host, Number((e.target as HTMLInputElement).value)))} />
+                onChangeCapture={(e) => act(() => device.brightness(host, Number((e.target as HTMLInputElement).value)))} />
               <span class="v">{Math.round(((brightness ?? info.display.brightness) / 255) * 100)}%</span>
             </label>
             <label class="toggle">

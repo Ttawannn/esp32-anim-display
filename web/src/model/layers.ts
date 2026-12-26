@@ -1,13 +1,16 @@
 // Layer actions: add from the insert panel (click or drag & drop), move, resize, edit, bake;
 // paint layers: lift part of the drawing into a layer, draw on it, merge it back.
 
+import { copyChanges } from '../editor/tools';
+import { MAX_FRAME_BYTES } from '../import/limits';
 import { parseFormat, usesSeconds } from '../layers/clock';
 import { ICONS } from '../layers/catalog';
-import { celRect, compositeCel, flipCel, liftPixels, trimCel, type Box } from '../layers/paint';
-import { composite, stickerBitmap, widgetsFor } from '../layers/raster';
+import { smoothFrames } from '../layers/motion';
+import { celInto, celRect, compositeCel, flipCel, liftPixels, trimCel, type Box } from '../layers/paint';
+import { composite, stickerBitmap, stickerPosition, widgetsFor } from '../layers/raster';
 import { getPreset } from './presets';
 import { store, toast } from './store';
-import type { Cel, ClockLayer, Frame, Layer, PaintLayer, Project, StickerLayer } from './types';
+import type { Cel, ClockLayer, Frame, Layer, MotionDir, PaintLayer, Pixels, Project, StickerLayer } from './types';
 import { t } from '../i18n';
 
 export type InsertItem =
@@ -64,8 +67,9 @@ export function layerBounds(p: Project, l: Layer, frameIndex = store.state.frame
     return box ?? { x: l.x, y: l.y, w: 4 * l.scale, h: 4 * l.scale };
   }
   if (l.kind === 'sticker') {
-    const b = stickerBitmap(l);
-    return { x: l.x, y: l.y, w: b?.w ?? l.size, h: b?.h ?? l.size };
+    const b = stickerBitmap(l), f = p.frames[frameIndex];
+    const at = b && f ? stickerPosition(p, l, b, f) : l;
+    return { x: at.x, y: at.y, w: b?.w ?? l.size, h: b?.h ?? l.size };
   }
   const w = widgetsFor(p);
   const i = w?.layers.findIndex((c) => c.id === l.id) ?? -1;
@@ -180,8 +184,8 @@ export function bakeLayer(id: string, allFrames: boolean) {
       compositeCel(data, p.width, p.height, l, cel);
       return withCel({ ...f, data }, l.id, null);
     }
-    const data = f.data.slice();
-    composite(data, p.width, p.height, b!, Math.round(l.x), Math.round(l.y));
+    const data = f.data.slice(), at = stickerPosition(p, l, b!, f);
+    composite(data, p.width, p.height, b!, at.x, at.y);
     return { ...f, data };
   });
   const keep = l.kind === 'paint' && !allFrames;
@@ -195,16 +199,32 @@ function nextLayerName(p: Project): string {
   return t('Layer {n}', { n });
 }
 
-// A new, empty paint layer above the others (below clocks), selected for drawing.
-export function addPaintLayer() {
-  const p = store.state.project;
-  const layer: PaintLayer = { kind: 'paint', id: newId(), name: nextLayerName(p), x: 0, y: 0, scale: 1 };
+// The layers with one more on top (below the clocks, which the board always draws last).
+function withLayerOnTop(p: Project, layer: PaintLayer): Layer[] {
   const layers = layersOf(p).slice();
   const firstClock = layers.findIndex((l) => l.kind === 'clock');
   layers.splice(firstClock < 0 ? layers.length : firstClock, 0, layer);
-  store.commit({ ...p, layers });
+  return layers;
+}
+
+// A new, empty paint layer above the others, selected for drawing.
+export function addPaintLayer() {
+  const p = store.state.project;
+  const layer: PaintLayer = { kind: 'paint', id: newId(), name: nextLayerName(p), x: 0, y: 0, scale: 1 };
+  store.commit({ ...p, layers: withLayerOnTop(p, layer) });
   const tool = store.state.tool === 'select' ? 'pencil' : store.state.tool;
   store.set({ selectedLayer: layer.id, sideTab: 'layers', playing: false, tool });
+}
+
+// Puts a picture (w × h canvas pixels) in the middle of `p` as a layer shown on every frame.
+export function addPictureLayer(p: Project, name: string, data: Pixels, w: number, h: number, at?: { x: number; y: number }): boolean {
+  const cel = trimCel(data, w, h, 0, 0);
+  if (!cel) return false;
+  const x = Math.round((at?.x ?? p.width / 2) - w / 2), y = Math.round((at?.y ?? p.height / 2) - h / 2);
+  const layer: PaintLayer = { kind: 'paint', id: newId(), name, x, y, scale: 1, everyFrame: true };
+  store.commit({ ...p, frames: p.frames.map((f) => withCel(f, layer.id, cel)), layers: withLayerOnTop(p, layer) }, Math.min(store.state.frameIndex, p.frames.length - 1));
+  store.set({ selectedLayer: layer.id, sideTab: 'layers', playing: false, tool: 'select', startDismissed: true });
+  return true;
 }
 
 // Moves the background drawing inside `rect` (canvas pixels; null = everything) into a new paint
@@ -245,8 +265,14 @@ export function rasterizeSticker(id: string): PaintLayer | null {
   const name = src.type === 'emoji' ? src.char
     : src.type === 'text' ? src.text || t('Text')
     : t(ICONS.find((i) => i.id === src.name)?.label ?? 'Icon');
-  const layer: PaintLayer = { kind: 'paint', id: newId(), name, x: Math.round(l.x), y: Math.round(l.y), scale: 1, ...(l.hidden && { hidden: true }) };
-  const frames = cel ? p.frames.map((f) => withCel(f, layer.id, cel)) : p.frames; // one shared cel
+  const x = Math.round(l.x), y = Math.round(l.y);
+  const layer: PaintLayer = { kind: 'paint', id: newId(), name, x, y, scale: 1, ...(l.hidden && { hidden: true }), ...(!l.motion && { everyFrame: true }) };
+  // One shared cel; a moving sticker keeps its path as a different cel position on each frame.
+  const frames = !cel ? p.frames : p.frames.map((f) => {
+    if (!l.motion) return withCel(f, layer.id, cel);
+    const pos = stickerPosition(p, l, b, f);
+    return withCel(f, layer.id, { ...cel, x: cel.x + pos.x - x, y: cel.y + pos.y - y });
+  });
   store.commit({ ...p, frames, layers: layersOf(p).map((x) => (x.id === id ? layer : x)) });
   store.set({ selectedLayer: layer.id });
   return layer;
@@ -258,6 +284,51 @@ export function setCel(frameIndex: number, id: string, cel: Cel | null, live = f
   frames[frameIndex] = withCel(frames[frameIndex], id, cel);
   if (live) store.setLive({ ...p, frames });
   else store.commit({ ...p, frames }, frameIndex);
+}
+
+// Work area of a stroke on a paint layer, in layer pixels.
+export interface StrokeArea { ox: number; oy: number; w: number; h: number }
+
+// The frames after a stroke on a paint layer that turned `base` into `work` (both covering `area`):
+// on this frame, or repeated on every frame. Frames sharing a cel go on sharing it.
+export function strokeOnLayer(frames: Frame[], frameIndex: number, id: string, area: StrokeArea, base: Pixels, work: Pixels, all: boolean): Frame[] {
+  const { ox, oy, w, h } = area;
+  const made = new Map<Cel | undefined, Cel | null>([[frames[frameIndex].cels?.[id], trimCel(work, w, h, ox, oy)]]);
+  return frames.map((f, i) => {
+    if (!all && i !== frameIndex) return f;
+    const old = f.cels?.[id];
+    if (!made.has(old)) {
+      // This frame's own pixels (none yet = empty) may reach outside the stroke's area.
+      const own = old ?? { x: ox, y: oy, w, h };
+      const x0 = Math.min(ox, own.x), y0 = Math.min(oy, own.y);
+      const W = Math.max(ox + w, own.x + own.w) - x0, H = Math.max(oy + h, own.y + own.h) - y0;
+      const grow = (data: Pixels) => celInto({ x: ox, y: oy, w, h, data }, x0, y0, W, H);
+      made.set(old, trimCel(copyChanges(grow(base), grow(work), celInto(old, x0, y0, W, H)), W, H, x0, y0));
+    }
+    return withCel(f, id, made.get(old)!);
+  });
+}
+
+// Makes a sticker cross the screen (null = stand still). Movement needs enough frames: a still
+// picture or an animation with long holds is cut into short frames first.
+export function setMotion(id: string, dir: MotionDir | null) {
+  const { project: p, frameIndex } = store.state;
+  const l = layersOf(p).find((x): x is StickerLayer => x.id === id && x.kind === 'sticker');
+  const b = l && stickerBitmap(l);
+  if (!l || !b) return;
+  if (!dir) { updateLayer(id, { motion: undefined }); return; }
+  const sideways = dir === 'left' || dir === 'right';
+  const size = sideways ? p.width : p.height, travel = size + (sideways ? b.w : b.h);
+  const minMs = Math.max(2000, Math.min(12000, (travel / size) * 2000)); // about half a screen per second
+  const max = Math.min(300, Math.floor(MAX_FRAME_BYTES / (p.width * p.height * 4)));
+  const frames = smoothFrames(p.frames, minMs, 50, max);
+  const layers = layersOf(p).map((x) => (x.id === id ? { ...l, motion: { dir, loops: l.motion?.loops ?? 1 } } : x));
+  store.commit({ ...p, frames, layers }, Math.max(0, frames.findIndex((f) => f.id === p.frames[frameIndex].id)));
+  if (frames !== p.frames) {
+    // A single picture is now many equal frames: keep editing it as one.
+    if (p.frames.length === 1) store.set({ drawAll: true });
+    toast(t('Made {n} frames so it can move smoothly', { n: frames.length }));
+  }
 }
 
 // Sets a paint layer's scale, keeping the top-left corner of its pixels on this frame in place.
@@ -272,11 +343,20 @@ export function scaleLayer(id: string, scale: number, live = false, from?: { lay
   updateLayer(id, { scale, x, y }, live);
 }
 
-// Flips the paint layer's pixels on the current frame around their own centre.
+// Flips the paint layer's pixels around their own centre, on this frame (every frame for a still picture).
 export function flipLayer(id: string, horizontal: boolean) {
   const { project: p, frameIndex } = store.state;
   const cel = p.frames[frameIndex].cels?.[id];
-  if (cel) setCel(frameIndex, id, flipCel(cel, horizontal));
+  if (!cel) return;
+  if (!paintTarget(p, id)?.everyFrame) { setCel(frameIndex, id, flipCel(cel, horizontal)); return; }
+  const made = new Map<Cel, Cel>();
+  const frames = p.frames.map((f) => {
+    const old = f.cels?.[id];
+    if (!old) return f;
+    if (!made.has(old)) made.set(old, flipCel(old, horizontal));
+    return withCel(f, id, made.get(old)!);
+  });
+  store.commit({ ...p, frames });
 }
 
 export function nudgeLayer(id: string, dx: number, dy: number) {

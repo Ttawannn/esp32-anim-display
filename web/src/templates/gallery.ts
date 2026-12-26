@@ -11,7 +11,7 @@ import { getPreset, type DisplayPreset } from '../model/presets';
 import { createProject, newFrame, rgbToHex } from '../model/project';
 import type { Cel, ClockLayer, Layer, PaintLayer, Pixels, Project } from '../model/types';
 import { defaultEyeOptions } from './eyeProject';
-import { EYE_ANIMS, generateEyes, type EyeAnim, type EyeOptions } from './eyes';
+import { EYE_ANIMS, fitEyeFps, generateEyes, type EyeAnim, type EyeOptions } from './eyes';
 import { hsv, Img, mix, rgb, rng, safeRadius, type RGB } from './kit';
 
 export interface TemplateCtx {
@@ -1079,10 +1079,11 @@ function eyeTemplate(id: string, name: string, icon: string, hint: string, anims
     options: EYE_OPTIONS,
     defaults: { style: 'auto', color: '#2ee6ff', bg: '#000000', mouth: mouth ? 'yes' : 'no', size: '1', look: '1' },
     generate(c, o) {
-      const eo = eyeOptions(c, o);
+      const list = anims(), eo = eyeOptions(c, o);
+      eo.fps = fitEyeFps(c.screenW, c.screenH, list, eo);
       let canvas: Generated['canvas'];
       const mouths: Pixels[] = [];
-      const frames = anims().flatMap((a) => {
+      const frames = list.flatMap((a) => {
         const g = generateEyes(c.screenW, c.screenH, a, eo);
         canvas = { w: g.width, h: g.height, scale: g.scale };
         if (g.mouth) mouths.push(...g.mouth);

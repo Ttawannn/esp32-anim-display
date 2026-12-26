@@ -8,6 +8,7 @@ import { to565 } from '../color/rgb565';
 import { getPreset } from '../model/presets';
 import { hexToRgb } from '../model/project';
 import type { ClockLayer, Frame, Layer, PaintLayer, Pixels, Project, StickerLayer } from '../model/types';
+import { motionKey, motionPosition, framePhase } from './motion';
 import { blendPixel, compositeCel } from './paint';
 import { EMOJI_FONT, fontCss, ICONS } from './catalog';
 import { parseFormat } from './clock';
@@ -147,8 +148,9 @@ export function composite(dst: Pixels, dw: number, dh: number, b: Bitmap, x: num
 
 const layersKeyCache = new WeakMap<Layer[], string>();
 
-// Everything about the layers that changes baked pixels ('' when nothing is baked).
-export function bakeKey(p: Project): string {
+// Everything about the layers that changes baked pixels ('' when nothing is baked): on one frame,
+// or on any frame when none is given (moving stickers also depend on the frame timing).
+export function bakeKey(p: Project, f?: Frame): string {
   const layers = p.layers;
   if (!layers?.length) return '';
   let k = layersKeyCache.get(layers);
@@ -156,7 +158,25 @@ export function bakeKey(p: Project): string {
     k = JSON.stringify(bakedLayers(p));
     layersKeyCache.set(layers, k);
   }
-  return k === '[]' ? '' : k;
+  return k === '[]' ? '' : k + motionKey(p, f);
+}
+
+// Top-left corner of a sticker on a frame, in whole canvas pixels.
+export function stickerPosition(p: Project, l: StickerLayer, b: Bitmap, f: Frame): { x: number; y: number } {
+  const at = l.motion ? motionPosition(l, b.w, b.h, p.width, p.height, framePhase(p.frames, f)) : l;
+  return { x: Math.round(at.x), y: Math.round(at.y) };
+}
+
+// The project as it looks on one frame, with moving stickers standing still there, for sending
+// that frame on its own (live preview).
+export function freezeMotion(p: Project, f: Frame): Project {
+  return {
+    ...p,
+    layers: p.layers?.map((l) => {
+      const b = l.kind === 'sticker' && l.motion ? stickerBitmap(l) : null;
+      return b ? { ...(l as StickerLayer), ...stickerPosition(p, l as StickerLayer, b, f), motion: undefined } : l;
+    }),
+  };
 }
 
 const bakeCache = new WeakMap<Uint8ClampedArray, { key: string; cels: Frame['cels']; out: Pixels }>();
@@ -164,7 +184,7 @@ const bakeCache = new WeakMap<Uint8ClampedArray, { key: string; cels: Frame['cel
 // The frame as it will be shown: the drawing with paint layers and stickers on top (the frame's own
 // buffer when no layer touches it). The same buffer comes back until the frame or layers change.
 export function bakeLayers(p: Project, f: Frame): Pixels {
-  const key = bakeKey(p);
+  const key = bakeKey(p, f);
   if (!key) return f.data;
   const layers = bakedLayers(p).filter((l) => (l.kind === 'paint' ? !!f.cels?.[l.id] : hasCanvas()));
   if (!layers.length) return f.data;
@@ -176,7 +196,9 @@ export function bakeLayers(p: Project, f: Frame): Pixels {
       compositeCel(out, p.width, p.height, l, f.cels![l.id]);
     } else {
       const b = stickerBitmap(l);
-      if (b) composite(out, p.width, p.height, b, Math.round(l.x), Math.round(l.y));
+      if (!b) continue;
+      const at = stickerPosition(p, l, b, f);
+      composite(out, p.width, p.height, b, at.x, at.y);
     }
   }
   bakeCache.set(f.data, { key, cels: f.cels, out });

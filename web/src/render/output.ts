@@ -16,19 +16,19 @@ export function isMono(p: Project): boolean {
   return getPreset(p.presetId).color === 'mono';
 }
 
-function processKey(p: Project): string {
+function processKey(p: Project, f?: Frame): string {
   const a = p.adjust;
   const base = isMono(p)
     ? `m|${a.brightness}|${a.contrast}|${a.invert}|${a.threshold}|${a.dither}|${p.background}|${p.width}`
     : `c|${a.brightness}|${a.contrast}|${a.saturation}|${a.hue}|${a.invert}|${p.background}`;
-  return base + '|' + bakeKey(p) + (p.ascii ? '|' + JSON.stringify(p.ascii) : '');
+  return base + '|' + bakeKey(p, f) + (p.ascii ? '|' + JSON.stringify(p.ascii) : '');
 }
 
 const frameCache = new WeakMap<Uint8ClampedArray, { key: string; cels: Frame['cels']; out: OutFrame }>();
 
 // Adjusted frame without color reduction.
 export function processFrame(p: Project, f: Frame): OutFrame {
-  const key = processKey(p);
+  const key = processKey(p, f);
   const hit = frameCache.get(f.data);
   if (hit && hit.key === key && hit.cels === f.cels) return hit.out;
   const bg = hexToRgb(p.background);

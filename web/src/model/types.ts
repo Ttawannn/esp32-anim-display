@@ -89,6 +89,7 @@ export interface PaintLayer {
   y: number;
   scale: number; // nearest-neighbour enlargement of the layer pixels (1 = as drawn)
   hidden?: boolean;
+  everyFrame?: boolean; // a still picture: drawing on it changes every frame, and new frames get it too
 }
 
 export interface StickerLayer {
@@ -102,7 +103,13 @@ export interface StickerLayer {
   outline: boolean; // dark outline for readability (text and icons)
   crisp: boolean; // hard pixel edges instead of anti-aliasing
   source: StickerSource;
+  motion?: StickerMotion; // absent = stays where it is
 }
+
+export type MotionDir = 'left' | 'right' | 'up' | 'down';
+
+// Moves across the canvas `loops` times per animation loop, see layers/motion.ts.
+export interface StickerMotion { dir: MotionDir; loops: number }
 
 export interface ClockLayer {
   kind: 'clock';

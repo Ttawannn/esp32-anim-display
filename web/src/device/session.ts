@@ -1,4 +1,5 @@
 import { encodeProject } from '../codec/encode';
+import { freezeMotion } from '../layers/raster';
 import { store, toast } from '../model/store';
 import { retarget } from '../model/project';
 import { getPreset, sameDisplay } from '../model/presets';
@@ -126,7 +127,7 @@ export async function sendLiveFrame() {
       do {
         pending = false;
         const { project: p, frameIndex, deviceHost } = store.state;
-        const { bytes } = await encodeProject({ ...p, frames: [p.frames[frameIndex]], loop: 0 }, undefined, controller.signal);
+        const { bytes } = await encodeProject({ ...freezeMotion(p, p.frames[frameIndex]), frames: [p.frames[frameIndex]], loop: 0 }, undefined, controller.signal);
         if (!store.state.live || generation !== g) break;
         await device.live(deviceHost, bytes);
       } while (pending && store.state.live && generation === g);

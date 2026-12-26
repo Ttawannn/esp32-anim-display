@@ -60,6 +60,9 @@ export function MessageCard({ host, info, onSent }: { host: string; info: Device
   );
 }
 
+// The single moods have their own "12 eye moods" button; these two play them all in one file.
+const REMOTE_EYES = ['eyes-face', 'eyes-all'];
+
 export function TemplatesSection({ host, info, onInstalled }: { host: string; info: DeviceInfo; onInstalled: () => void }) {
   const [open, setOpen] = useState<string | null>(null);
   return (
@@ -67,7 +70,7 @@ export function TemplatesSection({ host, info, onInstalled }: { host: string; in
       <h3><Icon name="wand" /> {t('Animation templates')}</h3>
       <p class="hint">{t('Tap to preview, adjust the colors, then install on the board')}</p>
       <div class="tpl-chips">
-        {TEMPLATES.filter((tpl) => tpl.category !== 'eyes').map((tpl) => (
+        {TEMPLATES.filter((tpl) => tpl.category !== 'eyes' || REMOTE_EYES.includes(tpl.id)).map((tpl) => (
           <button key={tpl.id} class="tpl-chip" onClick={() => setOpen(tpl.id)}>
             <span class="ico"><Icon name={tpl.icon} /></span>{t(tpl.name)}
           </button>

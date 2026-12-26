@@ -4,15 +4,16 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { EMOJI, EMOJI_FONT, emojiList, FONTS, ICONS } from '../layers/catalog';
+import { openImageFile } from '../import/image';
 import { CLOCK_PRESETS, clockTimeOf, formatClock } from '../layers/clock';
 import { widgetsFor } from '../layers/raster';
 import {
-  addLayer, bakeLayer, canvasScreenRect, duplicateLayer, INSERT_MIME, layersOf, moveLayerOrder, rasterizeSticker, removeLayer,
+  addLayer, bakeLayer, canvasScreenRect, duplicateLayer, INSERT_MIME, layersOf, moveLayerOrder, rasterizeSticker, removeLayer, setMotion,
   updateLayer, type InsertItem,
 } from '../model/layers';
 import { getPreset } from '../model/presets';
 import { store, type EditorState } from '../model/store';
-import type { ClockLayer, FontId, Layer, PaintLayer, StickerLayer } from '../model/types';
+import type { ClockLayer, FontId, Layer, MotionDir, PaintLayer, StickerLayer } from '../model/types';
 import { Icon, IconButton, Slider } from './common';
 import { getLang, t } from '../i18n';
 
@@ -83,6 +84,13 @@ export function InsertPanel({ s }: { s: EditorState }) {
       <h4 class="ins-h"><Icon name="text" /> {t('Text')}</h4>
       <div class="ins-grid">
         <Tile item={{ type: 'text' }} title={t('Text')} class="wide"><b style={{ fontSize: 18 }}>Aa</b><small>{t('Type your own text')}</small></Tile>
+      </div>
+
+      <h4 class="ins-h"><Icon name="image" /> {t('Picture')}</h4>
+      <div class="ins-grid">
+        <button class="ins-tile wide" onClick={openImageFile} title={t('PNG or JPG, or drop / paste it on the canvas')}>
+          <Icon name="upload" /><small>{t('Choose a PNG or JPG')}</small>
+        </button>
       </div>
 
       <h4 class="ins-h"><Icon name="star" /> {t('Icons')}</h4>
@@ -187,6 +195,8 @@ function ColorField({ value, mono, onInput, onChange }: { value: string; mono: b
   );
 }
 
+const MOTIONS: [MotionDir | '', string][] = [['', 'Stand still'], ['left', 'Move left'], ['right', 'Move right'], ['up', 'Move up'], ['down', 'Move down']];
+
 function StickerProps({ s, layer, mono, live, set, end }: PropsOf<StickerLayer>) {
   const src = layer.source;
   const max = Math.max(s.project.width, s.project.height);
@@ -212,8 +222,21 @@ function StickerProps({ s, layer, mono, live, set, end }: PropsOf<StickerLayer>)
         )}
         <label class="check" title={t('Hard pixel edges, no blur')}><input type="checkbox" checked={layer.crisp} onChange={() => set({ crisp: !layer.crisp })} /> {t('Crisp')}</label>
       </div>
+      <label class="field">
+        <span>{t('Movement')}</span>
+        <select value={layer.motion?.dir ?? ''} onChange={(e) => setMotion(layer.id, ((e.target as HTMLSelectElement).value || null) as MotionDir | null)}>
+          {MOTIONS.map(([dir, label]) => <option key={dir} value={dir}>{t(label)}</option>)}
+        </select>
+        <span />
+      </label>
+      {layer.motion && (
+        <Slider label={t('Speed')} min={1} max={6} value={layer.motion.loops} format={(v) => `${v}×`}
+          onInput={(v) => live({ motion: { ...layer.motion!, loops: v } })} onCommit={end} />
+      )}
       <div class="row">
-        <span class="hint grow">{t('This layer appears on every frame')}</span>
+        <span class="hint grow">{layer.motion
+          ? t('Crosses the screen {n}× each time the animation plays. Press play to see it.', { n: layer.motion.loops })
+          : t('This layer appears on every frame')}</span>
       </div>
       <button class="btn small wide-btn tight" title={t('Turns it into pixels you can draw on, move and resize (text and size can no longer be edited)')}
         onClick={() => { rasterizeSticker(layer.id); store.set({ sideTab: 'layers', tool: 'pencil' }); }}>

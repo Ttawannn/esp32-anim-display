@@ -1,21 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
-  ellipse, floodFill, getPixel, hexToRgba, line, rect, shifted, TRANSPARENT,
+  copyChanges, ellipse, floodFill, getPixel, hexToRgba, line, rect, shifted, TRANSPARENT,
   type RGBA, type Surface,
 } from '../editor/tools';
 import { clockTimeOf, usesSeconds } from '../layers/clock';
-import { celAlphaAt, celInto, toLayer, trimCel, type Box } from '../layers/paint';
+import { celAlphaAt, celInto, toLayer, type Box } from '../layers/paint';
 import { clockOverlay } from '../layers/preview';
+import { importImage } from '../import/image';
 import { bakeLayers } from '../layers/raster';
 import {
-  addLayer, INSERT_MIME, layerBounds, layersOf, liftToLayer, paintTarget, rasterizeSticker, scaleLayer, setCel, updateLayer, withCel,
+  addLayer, INSERT_MIME, layerBounds, layersOf, liftToLayer, paintTarget, rasterizeSticker, scaleLayer, setCel, strokeOnLayer, updateLayer, withCel,
   type InsertItem,
 } from '../model/layers';
 import { getPreset } from '../model/presets';
 import { rgbToHex } from '../model/project';
 import { isMono, processFrame } from '../render/output';
 import { monoCanvasImage, oledScreenColor } from '../render/screen';
-import { setFrameData, store, toast, type EditorState } from '../model/store';
+import { store, toast, type EditorState } from '../model/store';
 import type { Cel, Frame, Layer, PaintLayer, Pixels } from '../model/types';
 import { IconButton } from './common';
 import { layerLabel } from './InsertPanel';
@@ -110,6 +111,14 @@ export function EditorCanvas({ s }: { s: EditorState }) {
     ctx.imageSmoothingEnabled = false;
   };
 
+  // Centre of the resize handle (canvas pixels): the box's bottom-right corner, kept inside the
+  // canvas so layers that fill it or reach past it can still be resized.
+  const handleAt = (b: Box) => {
+    const inset = HANDLE / 2 / z;
+    const keep = (v: number, size: number) => Math.max(inset, Math.min(size - inset, v));
+    return { x: keep(b.x + b.w + 2 / z, p.width), y: keep(b.y + b.h + 2 / z, p.height) };
+  };
+
   const drawSelection = (ctx: CanvasRenderingContext2D) => {
     const d = drag.current;
     if (d?.mode === 'marquee') {
@@ -136,7 +145,8 @@ export function EditorCanvas({ s }: { s: EditorState }) {
     if (tool === 'select') {
       ctx.fillStyle = '#fff';
       ctx.beginPath();
-      ctx.rect(x + w + 2 - HANDLE / 2, y + h + 2 - HANDLE / 2, HANDLE, HANDLE);
+      const at = handleAt(b);
+      ctx.rect(at.x * z - HANDLE / 2, at.y * z - HANDLE / 2, HANDLE, HANDLE);
       ctx.fill();
       ctx.stroke();
     }
@@ -263,6 +273,24 @@ export function EditorCanvas({ s }: { s: EditorState }) {
     st.changed = true;
   };
 
+  // Finished drawing goes to this frame, or to every frame (see the switch in the stage bar).
+  const commitStroke = (st: Stroke) => {
+    const cur = store.state.project;
+    let frames: Frame[];
+    if (st.layer) {
+      const id = st.layer.l.id;
+      frames = strokeOnLayer(cur.frames, frameIndex, id, st.layer, st.base, st.work, !!paintTarget(cur, id)?.everyFrame);
+    } else {
+      const dx = st.lastX - st.startX, dy = st.lastY - st.startY;
+      frames = cur.frames.map((f, i) => {
+        if (i === frameIndex) return { ...f, data: st.work };
+        if (!store.state.drawAll) return f;
+        return { ...f, data: tool === 'move' ? shifted(f.data, p.width, p.height, dx, dy) : copyChanges(st.base, st.work, f.data) };
+      });
+    }
+    store.commit({ ...cur, frames }, frameIndex);
+  };
+
   // Is a visible pixel of the paint layer within a pixel of the point?
   const touchesPaint = (l: PaintLayer, pt: { x: number; y: number }) => {
     const cel = frame.cels?.[l.id];
@@ -279,8 +307,8 @@ export function EditorCanvas({ s }: { s: EditorState }) {
     const sel = layers.find((l) => l.id === s.selectedLayer && !l.hidden);
     if (sel) {
       const b = layerBounds(p, sel, frameIndex);
-      const hx = b.x + b.w + 2 / z, hy = b.y + b.h + 2 / z, r = HANDLE / z;
-      if (Math.abs(pt.x - hx) <= r && Math.abs(pt.y - hy) <= r) return { layer: sel, mode: 'resize' as const, bounds: b };
+      const at = handleAt(b), r = HANDLE / z;
+      if (Math.abs(pt.x - at.x) <= r && Math.abs(pt.y - at.y) <= r) return { layer: sel, mode: 'resize' as const, bounds: b };
     }
     for (let i = layers.length - 1; i >= 0; i--) {
       const l = layers[i];
@@ -367,13 +395,14 @@ export function EditorCanvas({ s }: { s: EditorState }) {
         const { area, data } = layerWork(into, cur);
         const st: Stroke = { base: data, work: data, color, startX: x, startY: y, lastX: x, lastY: y, changed: true, layer: area };
         const surf = strokeSurface(st);
+        st.base = data.slice();
         for (const m of passes(st)) floodFill(surf, ...m(x, y), color);
-        setCel(frameIndex, into.id, trimCel(data, area.w, area.h, area.ox, area.oy));
+        commitStroke(st);
         return;
       }
       const work = frame.data.slice();
       floodFill(surface(work), x, y, color);
-      setFrameData(frameIndex, work);
+      commitStroke({ base: frame.data, work, color, startX: x, startY: y, lastX: x, lastY: y, changed: true });
       return;
     }
     canvasRef.current!.setPointerCapture(e.pointerId);
@@ -454,11 +483,19 @@ export function EditorCanvas({ s }: { s: EditorState }) {
     }
     const st = stroke.current;
     stroke.current = null;
-    if (!st?.changed) return;
-    if (st.layer) {
-      const { l, ox, oy, w, h } = st.layer;
-      setCel(frameIndex, l.id, trimCel(st.work, w, h, ox, oy));
-    } else setFrameData(frameIndex, st.work);
+    if (st?.changed) commitStroke(st);
+  };
+
+  // Double click a layer to work on it: draw on pictures, emoji and icons, retype text.
+  const onDblClick = (e: MouseEvent) => {
+    if (tool !== 'select') return;
+    const hit = hitLayer(toPoint(e));
+    if (!hit || hit.mode === 'resize' || hit.layer.kind === 'clock') return;
+    const l = hit.layer;
+    if (l.kind === 'sticker' && l.source.type === 'text') {
+      store.set({ selectedLayer: l.id, sideTab: 'insert' });
+      setTimeout(() => document.querySelector<HTMLInputElement>('.layer-props input[type=text]')?.select(), 50);
+    } else store.set({ selectedLayer: l.id, sideTab: 'layers', tool: 'pencil' });
   };
 
   const onWheel = (e: WheelEvent) => {
@@ -467,8 +504,8 @@ export function EditorCanvas({ s }: { s: EditorState }) {
     store.set({ zoom: Math.max(1, Math.min(40, z + (e.deltaY < 0 ? 1 : -1))) });
   };
 
-  // Drag & drop from the insert panel.
-  const accepts = (e: DragEvent) => !!e.dataTransfer?.types.includes(INSERT_MIME);
+  // Drag & drop: tiles from the insert panel, picture files from the computer.
+  const accepts = (e: DragEvent) => !!e.dataTransfer && (e.dataTransfer.types.includes(INSERT_MIME) || e.dataTransfer.types.includes('Files'));
   const onDragOver = (e: DragEvent) => {
     if (!accepts(e)) return;
     e.preventDefault();
@@ -479,6 +516,11 @@ export function EditorCanvas({ s }: { s: EditorState }) {
     setDropping(false);
     if (!accepts(e)) return;
     e.preventDefault();
+    const file = e.dataTransfer!.files[0];
+    if (file) {
+      importImage(file, toPoint(e));
+      return;
+    }
     const item = JSON.parse(e.dataTransfer!.getData(INSERT_MIME)) as InsertItem;
     addLayer(item, toPoint(e));
   };
@@ -487,6 +529,14 @@ export function EditorCanvas({ s }: { s: EditorState }) {
   const fitsExactly = p.width * p.scale === preset.width && p.height * p.scale === preset.height;
   const cursor = tool === 'move' ? 'move' : tool === 'select' ? 'default' : 'crosshair';
   const drawing = tool !== 'select' && tool !== 'picker';
+  // With several frames: does drawing change this one or all of them? (The move tool on a paint
+  // layer always moves this frame only.)
+  const everyFrame = target ? !!target.everyFrame : s.drawAll;
+  const setEveryFrame = (on: boolean) => {
+    if (target) updateLayer(target.id, { everyFrame: on });
+    else store.set({ drawAll: on });
+  };
+  const scopeSwitch = drawing && p.frames.length > 1 && !(target && tool === 'move') && !(selectedSticker && !target && tool !== 'move');
 
   return (
     <div class={`stage${dropping ? ' dropping' : ''}`} ref={stageRef} onWheel={onWheel}
@@ -509,6 +559,14 @@ export function EditorCanvas({ s }: { s: EditorState }) {
             {t('Drawing on: {name}', { name: target.name })} ✕
           </button>
         )}
+        {scopeSwitch && (
+          <div class="seg two scope" role="radiogroup" aria-label={t('Drawing changes')}>
+            <button role="radio" aria-checked={!everyFrame} class={!everyFrame ? 'active' : ''} title={t('Drawing changes only the frame you see')}
+              onClick={() => setEveryFrame(false)}>{t('This frame')}</button>
+            <button role="radio" aria-checked={everyFrame} class={everyFrame ? 'active' : ''} title={t('Drawing changes all {n} frames', { n: p.frames.length })}
+              onClick={() => setEveryFrame(true)}>{t('Every frame')}</button>
+          </div>
+        )}
       </div>
       <ModuleFrame presetId={p.presetId} screenW={preset.width * (z / p.scale)} screenH={preset.height * (z / p.scale)}
         background={isMono(p) ? oledScreenColor(p, s.oledTint) : p.background}>
@@ -523,6 +581,7 @@ export function EditorCanvas({ s }: { s: EditorState }) {
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         onPointerLeave={() => setHover(null)}
+        onDblClick={onDblClick}
         onContextMenu={(e) => e.preventDefault()}
         onDragStart={(e) => e.preventDefault()}
       />
@@ -533,7 +592,7 @@ export function EditorCanvas({ s }: { s: EditorState }) {
         {p.scale > 1 && <> · {t('enlarged ×{k}', { k: p.scale })}</>} → {t('screen')} {preset.width}×{preset.height}
         {!fitsExactly && <> · {t('margin')} {p.offsetX},{p.offsetY}</>}
         {hover && tool !== 'select' && <> · ({hover.x}, {hover.y})</>}
-        {tool === 'select' && <> · {t('drag to move · drag the corner to resize · drag on an empty spot to turn a drawing into a layer')}</>}
+        {tool === 'select' && <> · {t('drag to move · drag the corner to resize · double-click to edit · drag on an empty spot to turn a drawing into a layer')}</>}
         {tool === 'move' && target && <> · {t('moves this frame of the layer only')}</>}
       </div>
     </div>

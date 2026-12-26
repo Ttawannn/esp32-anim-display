@@ -67,13 +67,13 @@ export function Timeline({ s }: { s: EditorState }) {
         <label class="tl-group" title={t('How long this frame stays on screen')}>
           <span class="label">{t('This frame')}</span>
           <input type="number" min={10} max={10000} step={10} value={frame.delay}
-            onChange={(e) => setDelay(Number((e.target as HTMLInputElement).value), false)} />
+            onChangeCapture={(e) => setDelay(Number((e.target as HTMLInputElement).value), false)} />
           <span class="label">ms</span>
         </label>
         <label class="tl-group" title={t('Set the same speed for every frame')}>
           <span class="label">{t('All frames')}</span>
           <input type="number" min={1} max={60} step={1} value={fps}
-            onChange={(e) => setDelay(1000 / Number((e.target as HTMLInputElement).value), true)} />
+            onChangeCapture={(e) => setDelay(1000 / Number((e.target as HTMLInputElement).value), true)} />
           <span class="label">fps</span>
         </label>
         <span class="label">{t('Length {s} s', { s: (totalDuration(p) / 1000).toFixed(1) })}</span>

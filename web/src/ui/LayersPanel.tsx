@@ -70,7 +70,7 @@ function PaintProps({ s, layer }: { s: EditorState; layer: PaintLayer }) {
     <div class="layer-props layer-gap">
       <div class="row">
         <input type="text" class="grow" value={layer.name} aria-label={t('Layer name')}
-          onChange={(e) => updateLayer(layer.id, { name: (e.target as HTMLInputElement).value.trim() || layer.name })} />
+          onChangeCapture={(e) => updateLayer(layer.id, { name: (e.target as HTMLInputElement).value.trim() || layer.name })} />
         <IconButton icon="check" title={t('Done (Esc)')} onClick={() => store.set({ selectedLayer: null })} />
       </div>
       <div class="row">

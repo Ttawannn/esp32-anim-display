@@ -106,6 +106,16 @@ export function floodFill(s: Surface, x: number, y: number, c: RGBA) {
   if (s.mirror) for (let k = 0; k < filled.length; k += 2) put(s, w - 1 - filled[k], filled[k + 1], c);
 }
 
+// Repeats an edit on another picture: every pixel that differs between `before` and `after` is
+// copied from `after` onto a copy of `dst` (all the same size).
+export function copyChanges(before: Pixels, after: Pixels, dst: Pixels): Pixels {
+  const words = (d: Pixels) => new Uint32Array(d.buffer, d.byteOffset, d.length / 4);
+  const out = dst.slice();
+  const a = words(before), b = words(after), o = words(out);
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) o[i] = b[i];
+  return out;
+}
+
 // Shift the whole image; pixels moved out are dropped, uncovered pixels become transparent.
 export function shifted(src: Pixels, w: number, h: number, dx: number, dy: number): Pixels {
   const out = new Uint8ClampedArray(src.length);

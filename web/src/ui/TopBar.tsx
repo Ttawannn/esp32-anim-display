@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { encodeProject } from '../codec/encode';
 import { deviceFileName } from '../device/api';
 import { firmwareInstallerUrl, sendToBoard } from '../device/send';
+import { openImageFile } from '../import/image';
 import { store, toast, type EditorState } from '../model/store';
 import { download, loadProjectFile, saveProjectFile } from '../storage/projectFile';
 import { Icon, IconButton, pickFile } from './common';
@@ -47,7 +48,7 @@ export function TopBar({ s }: { s: EditorState }) {
         <span class="lbl">Display <b>Editor</b></span>
       </div>
       <input type="text" class="name" value={p.name} title={t('Animation name (used as the file name on the board)')} aria-label={t('Animation name')}
-        onChange={(e) => store.commit({ ...p, name: (e.target as HTMLInputElement).value })} />
+        onChangeCapture={(e) => store.commit({ ...p, name: (e.target as HTMLInputElement).value })} />
 
       <Menu label={t('File')} icon="file" open={menu === 'file'} onToggle={toggle('file')}>
         <MenuItem icon="plus" label={t('New project')} hint={t('Choose the display and image size')} onClick={() => open('new')} />
@@ -61,7 +62,8 @@ export function TopBar({ s }: { s: EditorState }) {
         <MenuItem icon="eye" label={t('Eyes')} hint={t('12 moods in 3 styles')} onClick={() => openTemplates(undefined, 'eyes')} />
         <MenuItem icon="clock" label={t('Clock & text')} hint={t('Live time, date and scrolling text')} onClick={() => openTemplates('clock', 'text')} />
         <MenuSeparator />
-        <MenuItem icon="image" label={t('Import GIF')} hint={t('Use a ready-made animation')} onClick={() => open('gif')} />
+        <MenuItem icon="image" label={t('Import image')} hint={t('PNG or JPG, or drop / paste it on the canvas')} onClick={openImageFile} />
+        <MenuItem icon="play" label={t('Import GIF')} hint={t('Use a ready-made animation')} onClick={() => open('gif')} />
         <MenuItem icon="film" label={t('Import video')} hint="MP4, WebM, MOV" onClick={() => open('video')} />
       </Menu>
       <button class="btn ghost" title={t('Which display pin goes to which board pin')} onClick={() => open('wiring')}>

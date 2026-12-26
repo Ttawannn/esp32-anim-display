@@ -129,6 +129,13 @@ resized, hidden or drawn on right away:
   without parts, on every display).
 - `eyeProject` (mood sets installed straight to the board) stays flat: nobody edits those.
 
+## Phase 3: pictures, movement, every frame
+
+- PNG/JPG pictures as layers (menu, start screen, Insert tab, drop, paste).
+- Emoji, icons and text can cross the screen (left / right / up / down, 1-6 times per loop).
+- "This frame / Every frame" switch for the drawing tools; double-click a layer to edit it.
+- The resize handle stays inside the canvas for layers that fill it.
+
 ## Later
 
 - Free transform with rotation, marquee copy/paste between layers, per-layer opacity.

@@ -180,7 +180,7 @@ export function DisplayTab({ host }: { host: string }) {
         <span>{t('Brightness')}</span>
         <input type="range" min={0} max={255} value={d.brightness}
           onInput={(e) => set({ brightness: num((e.target as HTMLInputElement).value) })}
-          onChange={(e) => run(() => device.brightness(host, num((e.target as HTMLInputElement).value)))} />
+          onChangeCapture={(e) => run(() => device.brightness(host, num((e.target as HTMLInputElement).value)))} />
         <span class="v">{Math.round((d.brightness / 255) * 100)}%</span>
       </label>
       <p class="hint">

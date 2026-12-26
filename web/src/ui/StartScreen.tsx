@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import { openImageFile } from '../import/image';
 import { getPreset } from '../model/presets';
 import { store, type EditorState } from '../model/store';
 import { TEMPLATES } from '../templates/gallery';
@@ -12,7 +13,8 @@ const PICKS = ['clock', 'eyes-look-lr', 'eyes-happy', 'eyes-love', 'fire', 'hear
 
 const OTHER: { icon: string; title: string; run: () => void }[] = [
   { icon: 'pencil', title: 'Draw', run: () => store.set({ startDismissed: true }) },
-  { icon: 'image', title: 'Import GIF', run: () => store.set({ dialog: 'gif' }) },
+  { icon: 'image', title: 'Import image', run: openImageFile },
+  { icon: 'play', title: 'Import GIF', run: () => store.set({ dialog: 'gif' }) },
   { icon: 'film', title: 'Import video', run: () => store.set({ dialog: 'video' }) },
   { icon: 'folder', title: 'Open project', run: openProjectFile },
 ];

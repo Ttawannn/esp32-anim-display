@@ -177,7 +177,7 @@ export function DrawCard({ host, info, onSent }: { host: string; info: DeviceInf
     <section class="card draw">
       <h3><Icon name="pencil" /> {t('Draw on the screen')}</h3>
       <canvas ref={canvasRef} width={w} height={h} class={`draw-pad${screen.round ? ' round' : ''}`}
-        style={{ aspectRatio: `${screen.width} / ${screen.height}` }}
+        style={{ aspectRatio: `${screen.width} / ${screen.height}`, width: `min(100%, ${(62 * screen.width) / screen.height}vh)` }}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
         onContextMenu={(e) => e.preventDefault()} />
       {!mono && (

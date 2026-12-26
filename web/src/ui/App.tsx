@@ -1,5 +1,6 @@
 import { useEffect } from 'preact/hooks';
 import { projectEncodingKey } from '../codec/encode';
+import { importImage } from '../import/image';
 import { autoConnect, sendLiveFrame } from '../device/session';
 import { nudgeLayer, removeLayer } from '../model/layers';
 import { addFrame, deleteFrame, selectFrame, store, useEditor } from '../model/store';
@@ -17,7 +18,7 @@ import { Timeline } from './Timeline';
 import { ToolBar, TOOLS } from './ToolBar';
 import { TopBar } from './TopBar';
 
-function isTyping(e: KeyboardEvent) {
+function isTyping(e: Event) {
   const t = e.target as HTMLElement;
   return t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA';
 }
@@ -78,6 +79,19 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Paste a picture (a screenshot, a copied photo) as a layer.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (isTyping(e) || store.state.dialog) return;
+      const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
+      if (!file) return;
+      e.preventDefault();
+      importImage(file);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
   }, []);
 
   return (
